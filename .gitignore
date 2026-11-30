@@ -141,3 +141,10 @@ vite.config.ts.timestamp-*
 .vite/
 
 build/
+
+# Next.js
+.next/
+.vercel
+
+# Local MCP client config (may contain tokens)
+.cursor/mcp.json

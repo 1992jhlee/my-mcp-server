@@ -1,64 +1,66 @@
 # TypeScript MCP Server 보일러플레이트
 
-TypeScript MCP SDK를 활용하여 Model Context Protocol (MCP) 서버를 빠르게 개발할 수 있는 보일러플레이트 프로젝트입니다.
+Next.js와 `mcp-handler`로 Vercel에 배포할 수 있는 Streamable HTTP MCP 서버입니다. 클라이언트는 `/api/mcp`로 연결합니다.
 
 ## 📁 프로젝트 구조
 
 ```
 typescript-mcp-server-boilerplate/
+├── app/
+│   ├── api/mcp/route.ts  # Streamable HTTP 엔드포인트
+│   ├── layout.tsx
+│   └── page.tsx
 ├── src/
-│   └── index.ts          # MCP 서버 메인 진입점
-├── build/                # 컴파일된 JavaScript 파일 (빌드 후 생성)
-├── package.json          # 프로젝트 의존성 및 스크립트
-├── tsconfig.json         # TypeScript 설정
-└── README.md            # 프로젝트 문서
+│   └── index.ts          # 도구, 리소스, 프롬프트 등록
+├── package.json
+├── tsconfig.json
+└── README.md
 ```
 
 ## 🚀 시작하기
 
+Node.js 22 이상이 필요합니다.
+
 ### 1. 의존성 설치
 
 ```bash
-npm install
+pnpm install
 ```
 
-### 2. 서버 이름 설정
-
-`src/index.ts` 파일에서 서버 이름을 수정하세요:
-
-```typescript
-const server = new McpServer({
-    name: 'typescript-mcp-server', // 여기를 원하는 서버 이름으로 변경
-    version: '1.0.0',
-    // 활성화 하고자 하는 기능 설정
-    capabilities: {
-        tools: {},
-        resources: {}
-    }
-})
-```
-
-> 💡 **팁**: 현재 보일러플레이트에는 이미 계산기와 인사 도구, 그리고 서버 정보 리소스가 예시로 구현되어 있습니다.
-
-### 3. 빌드
+### 2. 개발 서버 실행
 
 ```bash
-npm run build
+pnpm dev
 ```
 
-### 4. 실행
+MCP 엔드포인트는 `http://localhost:3000/api/mcp`입니다. `greet`, `calc`, `geo_code`, `get_weather`, 리소스, 프롬프트는 추가 헤더 없이 사용할 수 있습니다. `generate_image`만 요청 헤더 `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`이 필요합니다. 자격 증명은 서버에 저장하지 않고, 해당 요청의 이미지 생성 호출에만 사용합니다.
+
+### 3. 프로덕션 빌드
 
 ```bash
-node build/index.js
+pnpm build
+pnpm start
 ```
 
-빌드가 성공하면 `build/` 디렉토리에 컴파일된 JavaScript 파일이 생성되고, 서버가 MCP 클라이언트의 연결을 대기합니다.
+Vercel에 배포하면 엔드포인트는 `https://<project>.vercel.app/api/mcp`입니다. 이미지 생성을 쓰는 클라이언트는 같은 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` 헤더를 보냅니다.
+
+### 4. MCP Inspector
+
+```bash
+npx @modelcontextprotocol/inspector@latest --server-url http://localhost:3000/api/mcp --transport http
+```
+
+도구 목록만 확인할 때는 다음 명령을 사용합니다.
+
+```bash
+npx @modelcontextprotocol/inspector@latest --cli http://localhost:3000/api/mcp --transport http --method tools/list
+```
 
 ## 🛠️ 개발 가이드
 
 ### MCP 도구(Tool) 추가하기
 
-MCP 서버에 새로운 도구를 추가하려면 `server.tool()` 메서드에 **Zod 스키마를 직접** 정의하여 등록합니다:
+이 프로젝트의 도구는 `src/index.ts`의 `registerMcpServer`에서 `server.registerTool`로 등록합니다. `inputSchema`에는 Zod 객체 스키마를 넘깁니다.
 
 ```typescript
 import { z } from 'zod'
@@ -227,118 +229,69 @@ server.resource(
 
 ## 📦 주요 의존성
 
-- **@modelcontextprotocol/sdk**: MCP 프로토콜 구현을 위한 공식 SDK
+- **next**: Vercel에 배포하는 App Router 애플리케이션
+- **mcp-handler**: MCP 서버를 Streamable HTTP 라우트로 연결
+- **@modelcontextprotocol/server**: MCP 서버 SDK
 - **zod**: TypeScript 우선 스키마 검증 라이브러리
-- **typescript**: TypeScript 컴파일러
 
 ## 🔧 스크립트
 
-- `npm run build`: TypeScript를 JavaScript로 컴파일하고 실행 권한 설정
+- `pnpm dev`: 개발 서버
+- `pnpm build`: 프로덕션 빌드
+- `pnpm start`: 빌드 결과 실행
 
 ## 📋 사용 예시
 
 ### 완전한 서버 예시
 
+도구는 `registerMcpServer` 안에서 등록하고, HTTP 라우트가 Cloudflare 헤더를 넘깁니다.
+
 ```typescript
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { z } from 'zod'
+// app/api/mcp/route.ts
+import { createMcpHandler } from 'mcp-handler'
+import { registerMcpServer } from '@/src/index'
 
-// 서버 생성
-const server = new McpServer({
-    name: 'my-mcp-server',
-    version: '1.0.0',
-    capabilities: {
-        tools: {},
-        resources: {}
-    }
-})
-
-// 간단한 인사 도구
-server.tool(
-    'greet',
-    {
-        name: z.string().describe('인사할 사람의 이름'),
-        language: z
-            .enum(['ko', 'en'])
-            .optional()
-            .default('ko')
-            .describe('인사 언어 (기본값: ko)')
-    },
-    async ({ name, language }) => {
-        const greeting =
-            language === 'ko' ? `안녕하세요, ${name}님!` : `Hello, ${name}!`
-
-        return {
-            content: [
-                {
-                    type: 'text',
-                    text: greeting
-                }
-            ]
+const handler = async (request: Request) => {
+    const cloudflareAccountId =
+        request.headers.get('CLOUDFLARE_ACCOUNT_ID')?.trim() || undefined
+    const cloudflareApiToken =
+        request.headers.get('CLOUDFLARE_API_TOKEN')?.trim() || undefined
+    return createMcpHandler(
+        (server) => {
+            registerMcpServer(server, { cloudflareAccountId, cloudflareApiToken })
+        },
+        {
+            serverInfo: {
+                name: 'typescript-mcp-server',
+                version: '1.0.0'
+            }
         }
-    }
-)
-
-// 시스템 정보 리소스
-server.resource(
-    'system-info',
-    'system://info',
-    {
-        name: '시스템 정보',
-        description: '서버의 현재 상태 및 시스템 정보',
-        mimeType: 'application/json'
-    },
-    async () => {
-        const systemInfo = {
-            server: 'my-mcp-server',
-            version: '1.0.0',
-            timestamp: new Date().toISOString(),
-            uptime: process.uptime()
-        }
-
-        return {
-            contents: [
-                {
-                    uri: 'system://info',
-                    mimeType: 'application/json',
-                    text: JSON.stringify(systemInfo, null, 2)
-                }
-            ]
-        }
-    }
-)
-
-// 서버 시작
-async function main() {
-    const transport = new StdioServerTransport()
-    await server.connect(transport)
-    console.error('MCP 서버가 시작되었습니다')
+    )(request)
 }
 
-main().catch(console.error)
+export { handler as GET, handler as POST }
+export const maxDuration = 60
 ```
 
 ## 🔧 Cursor MCP 연결
 
-개발한 MCP 서버를 Cursor에서 테스트할 수 있습니다:
-
-### 설정 파일 수정
-
-`./.cursor/mcp.json` 파일을 편집합니다:
+`.cursor/mcp.json`은 로컬 클라이언트 설정이며 Git에 포함하지 않습니다. 개발 서버를 실행한 뒤 프로젝트에 다음 파일을 만듭니다. `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`은 사용자 환경 변수로 두고, 값을 파일에 적지 않습니다. 헤더가 없어도 이미지 생성 외의 도구는 동작합니다.
 
 ```json
 {
     "mcpServers": {
         "typescript-mcp-server": {
-            "command": "node",
-            "args": ["/ABSOLUTE/PATH/TO/YOUR/PROJECT/build/index.js"]
+            "url": "http://localhost:3000/api/mcp",
+            "headers": {
+                "CLOUDFLARE_ACCOUNT_ID": "${env:CLOUDFLARE_ACCOUNT_ID}",
+                "CLOUDFLARE_API_TOKEN": "${env:CLOUDFLARE_API_TOKEN}"
+            }
         }
     }
 }
 ```
 
-> **주의**: 절대 경로를 사용해야 합니다. `pwd` 명령어로 현재 경로를 확인하세요.
+배포된 서버는 `url`을 `https://<project>.vercel.app/api/mcp`로 바꿉니다.
 
 ### 테스트 명령어
 
@@ -352,7 +305,8 @@ Cursor MCP에서 다음과 같이 테스트해볼 수 있습니다:
 
 - [Model Context Protocol 공식 문서](https://modelcontextprotocol.io/)
 - [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-- [Node.js MCP 서버 개발 가이드](https://modelcontextprotocol.io/docs/develop/build-server#node)
+- [Vercel에 MCP 서버 배포](https://vercel.com/docs/mcp/deploy-mcp-servers-to-vercel)
+- [mcp-handler](https://github.com/vercel/mcp-handler)
 - [Zod 문서](https://zod.dev/)
 
 ## 📄 라이선스
